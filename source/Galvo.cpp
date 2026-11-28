@@ -1,5 +1,7 @@
 #include "Galvo.h"
 
+#include "ArenaPresets.h"
+
 #include "Controls.h"
 #include "Diag.h"
 #include "Shaders.h"
@@ -59,6 +61,42 @@ constexpr int kClockVotes = 4;
 constexpr double kMinFrame = 1.0 / 240.0;
 constexpr double kMaxFrame = 1.0 / 24.0;
 
+/// A draw whose host time moved by less than this is the same instant drawn
+/// again (Resolume's preview, output and thumbnails). More than kMaxRepeats in
+/// a row is not a repeat but a stopped clock, and every draw counts again so
+/// the scanner never freezes. The fleet's numbers.
+constexpr double kRepeatSeconds = 0.0005;
+constexpr int kMaxRepeats       = 8;
+
+/// A texture bound to one unit and unbound from THAT unit on the way out.
+///
+/// ffglex's ScopedSamplerActivation sets the active unit back to 0 when it
+/// ends, and Scoped2DTextureBinding unbinds whichever unit is active when IT
+/// ends. Declared interleaved for two units that happens to come out right;
+/// for three, unit 2 unbinds itself, then unit 1's binding ends while unit 0
+/// is active -- and the beam's accumulation texture stayed bound to unit 1 of
+/// the host's context after every frame (`gvtest --glstate`).
+class UnitTexture
+{
+public:
+	UnitTexture( GLuint index, GLuint texture ) : unit( GL_TEXTURE0 + index )
+	{
+		glActiveTexture( unit );
+		glBindTexture( GL_TEXTURE_2D, texture );
+	}
+	~UnitTexture()
+	{
+		glActiveTexture( unit );
+		glBindTexture( GL_TEXTURE_2D, 0 );
+		glActiveTexture( GL_TEXTURE0 );
+	}
+	UnitTexture( const UnitTexture& )            = delete;
+	UnitTexture& operator=( const UnitTexture& ) = delete;
+
+private:
+	GLenum unit;
+};
+
 double wallSeconds()
 {
 	using namespace std::chrono;
@@ -69,6 +107,18 @@ double wallSeconds()
 double millisSince( const std::chrono::steady_clock::time_point& since )
 {
 	return std::chrono::duration< double, std::milli >( std::chrono::steady_clock::now() - since ).count();
+}
+} // namespace
+
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+void presetLog( const std::string& message )
+{
+	galvo::diag::init();
+	galvo::diag::info( message );
 }
 } // namespace
 
@@ -198,6 +248,10 @@ Galvo::Galvo()
 	FFGLLog::LogToHost( "Created Galvo effect" );
 
 	diag::init();
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 //---------------------------------------------------------------------------
@@ -252,6 +306,11 @@ FFResult Galvo::InitGL( const FFGLViewportStruct* vp )
 
 	historyValid = false;
 	scanner.Reset();
+
+	//Nothing drawn yet in these buffers, so nothing to draw again.
+	haveFrame   = false;
+	lastDrawRaw = -1.0;
+	repeatRun   = 0;
 
 	diag::info( "initialised" );
 
@@ -310,6 +369,32 @@ FFResult Galvo::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	if( raw >= 0.0 )
 		lastRawTime = raw;
 	lastWallTime = wallNow;
+
+	//The same instant again -- see Galvo.h. Judged on the HOST's clock, raw,
+	//because that is what repeats; in seconds once the unit is known, and
+	//until then as if it were seconds, which is the strict reading (a
+	//millisecond host's repeat moves by exactly nothing either way). Nothing
+	//steps and lastHostTime stays put; the picture already in the buffers is
+	//composited again, so a repeat costs one full-screen pass.
+	if( raw >= 0.0 && lastDrawRaw >= 0.0 && haveFrame )
+	{
+		const double moved = ( raw - lastDrawRaw ) * ( clockScale != 0.0 ? clockScale : 1.0 );
+		if( moved >= 0.0 && moved < kRepeatSeconds )
+		{
+			if( ++repeatRun <= kMaxRepeats )
+			{
+				Composite( hostViewport );
+				return FF_SUCCESS;
+			}
+			//More than kMaxRepeats in a row: the clock has stopped, not
+			//repeated. Fall through and count this draw, as before.
+		}
+		else
+			repeatRun = 0;
+	}
+	if( raw >= 0.0 )
+		lastDrawRaw = raw;
+	haveFrame = false;//until this draw has finished one
 
 	const double now = ( raw >= 0.0 && clockScale != 0.0 ) ? raw * clockScale : wallNow - wallStart;
 	double frameSeconds = 1.0 / 60.0;
@@ -432,8 +517,14 @@ FFResult Galvo::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	{
 		mask.resize( static_cast< std::size_t >( traceWidth ) * static_cast< std::size_t >( traceHeight ) );
 		ScopedFBOBinding fbo( stableBuffer[ target ].GetGLID(), ScopedFBOBinding::RB_REVERT );
+		//One byte per texel needs an alignment of 1 for any width that is
+		//not a multiple of four -- and the host's alignment goes back after,
+		//because a host reading back its own frame trusts the one it set.
+		GLint hostPackAlignment = 4;
+		glGetIntegerv( GL_PACK_ALIGNMENT, &hostPackAlignment );
 		glPixelStorei( GL_PACK_ALIGNMENT, 1 );
 		glReadPixels( 0, 0, traceWidth, traceHeight, GL_RED, GL_UNSIGNED_BYTE, mask.data() );
+		glPixelStorei( GL_PACK_ALIGNMENT, hostPackAlignment );
 	}
 	readbackMillis = millisSince( cpuStart );
 
@@ -500,28 +591,37 @@ FFResult Galvo::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	//---------------------------------------------------------------------
 	// 7. Composite, straight to the host's framebuffer.
 	//---------------------------------------------------------------------
-	{
-		glViewport( hostViewport[ 0 ], hostViewport[ 1 ], hostViewport[ 2 ], hostViewport[ 3 ] );
+	Composite( hostViewport );
 
-		ScopedShaderBinding shader( compositeShader.GetGLID() );
-
-		ScopedSamplerActivation sampler0( 0 );
-		Scoped2DTextureBinding copyTexture( copyBuffer.TextureID() );
-		ScopedSamplerActivation sampler1( 1 );
-		Scoped2DTextureBinding beamTexture( beam.TextureID() );
-		ScopedSamplerActivation sampler2( 2 );
-		Scoped2DTextureBinding stableTexture( stableBuffer[ target ].TextureID() );
-
-		compositeShader.Set( "CopyTexture", 0 );
-		compositeShader.Set( "BeamTexture", 1 );
-		compositeShader.Set( "StableTexture", 2 );
-		compositeShader.Set( "Background", params[ PT_BACKGROUND ] );
-		compositeShader.Set( "Dim", kDimLevel );
-		compositeShader.Set( "MixAmount", params[ PT_MIX ] );
-		quad.Draw();
-	}
-
+	haveFrame = true;
 	return FF_SUCCESS;
+}
+
+//---------------------------------------------------------------------------
+// The beam over the chosen background, from whatever the buffers hold now.
+// Also the whole of a repeat draw, which is why it reads the buffers rather
+// than this frame's locals: on a repeat there is no "this frame". Background
+// and Mix are read live, so they answer at once even on a repeat.
+//---------------------------------------------------------------------------
+void Galvo::Composite( const GLint hostViewport[ 4 ] )
+{
+	glViewport( hostViewport[ 0 ], hostViewport[ 1 ], hostViewport[ 2 ], hostViewport[ 3 ] );
+
+	ScopedShaderBinding shader( compositeShader.GetGLID() );
+
+	//UnitTexture, not interleaved Scoped* pairs: with three units those left
+	//unit 1 bound after the draw. See its comment.
+	UnitTexture copyTexture( 0, copyBuffer.TextureID() );
+	UnitTexture beamTexture( 1, beam.TextureID() );
+	UnitTexture stableTexture( 2, stableBuffer[ stableCurrent ].TextureID() );
+
+	compositeShader.Set( "CopyTexture", 0 );
+	compositeShader.Set( "BeamTexture", 1 );
+	compositeShader.Set( "StableTexture", 2 );
+	compositeShader.Set( "Background", params[ PT_BACKGROUND ] );
+	compositeShader.Set( "Dim", kDimLevel );
+	compositeShader.Set( "MixAmount", params[ PT_MIX ] );
+	quad.Draw();
 }
 
 //---------------------------------------------------------------------------
@@ -540,6 +640,7 @@ FFResult Galvo::DeInitGL()
 	beam.DeInitGL();
 
 	historyValid = false;
+	haveFrame    = false;
 	return FF_SUCCESS;
 }
 

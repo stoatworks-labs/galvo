@@ -23,9 +23,17 @@ rather than having been arranged:
 - **Corners have bright dots** because the point stream repeats a sharp vertex
   several times over. The beam is on and it is not going anywhere, so the light
   piles up in one place.
-- **Corners round off at speed** because a galvo is a mass on a spring and
-  cannot change direction in zero time. Lower the Galvo Speed and the rounding
-  gets worse, because the natural frequency comes down with it.
+- **Corners round off** because a galvo is a mass on a spring and cannot change
+  direction in zero time. How much depends on the point spacing (Density), the
+  dwell at the vertex (Corner Dwell) and Damping — **not on Galvo Speed**. The
+  natural frequency does come down with the point rate (`OmegaFromPointRate`),
+  but the point period lengthens by the same factor and Density is points per
+  picture height, so the mirror's path in *points* is unchanged and the scanned
+  path is bit-identical at 8 and 60 kpps. Galvo Speed decides how much of that
+  path one host frame draws, which is the crawl and the flicker below, and the
+  budget Scan Rate Floor thins against. Until v0.1.1 this file and the README
+  said lowering Galvo Speed rounds corners; that was wrong, and the model never
+  did it.
 - **An under-damped scanner overshoots and rings** past a corner, which is what
   Damping under 1 does and why it is a control rather than a constant.
 - **Hooks and tails** appear when Blanking Delay is mis-set: the beam comes on
@@ -79,6 +87,93 @@ those two regimes, and `Background = Edge Mask` is how you actually set them.
 
 Ordered by how much time they will cost you.
 
+**☠️ A draw is not a frame.** Resolume draws each instant two or three times —
+its preview, its output, a thumbnail — with `SetTime` handing over the same time
+each draw. Everything in this plugin with memory is stepped per draw: the
+stabilise filter, the scanner's cursor and mirrors, the accumulation buffer. So
+until v0.1.1 the second draw scanned another `kMinFrame` of points on top of the
+first: busy frames crawled faster than the point rate says, Stability and
+Persistence lasted half as long, and with Persistence at 0 the second draw
+cleared the light and showed only what the beam drew in that extra
+quarter-frame — **a fragment of the outline**, in whichever view Resolume drew
+second. The harness drew each frame once and could not see it.
+
+Now a draw whose raw host time has moved less than `kRepeatSeconds` (0.5 ms) only
+calls `Composite()` on the buffers as they stand, reading Background and Mix
+live, and steps nothing: no detect passes, no readback, no trace, no scan, no
+decay. That makes an extra view one full-screen pass, where it used to cost
+about 0.84 ms. `haveFrame` stays false until a draw has finished a frame, so a
+repeat after `InitGL` or a failed frame has nothing half-built to show and steps
+instead. More than `kMaxRepeats` (8) in a row is not a repeat but a stopped
+clock, and every draw counts again so the scanner never freezes. The step is
+measured in seconds once the clock unit is known and as if seconds before, which
+is the strict reading; a millisecond host's repeat moves by exactly 0 either way.
+
+`gvtest --repeat N` draws every frame N times at one host time. `verify.sh`
+renders the default look, the memory turned up (noise, Stability, Persistence,
+an 8 kpps crawl) and restart-each-frame once and with `--repeat 3`, and needs
+them byte-identical; then `--repeat 12` must differ from one draw, because a
+stopped clock has to keep scanning.
+
+**☠️ Hand the host its GL state back.** FFGL's contract is that a plugin leaves
+the default state behind it, and three things here didn't:
+
+- **The beam texture stayed bound on unit 1.** `ffglex::ScopedSamplerActivation`
+  sets the active unit back to **0** when it ends, and `Scoped2DTextureBinding`
+  unbinds whichever unit is active when *it* ends. Interleaved for two units
+  that happens to come out right; for three, unit 2 unbinds itself, then unit
+  1's binding ends while unit 0 is active. The composite's three textures now go
+  through `UnitTexture`, which unbinds its own unit and returns to unit 0.
+- **The readback set `GL_PACK_ALIGNMENT` to 1 and left it.** A one-byte-per-texel
+  mask needs 1 for any width that isn't a multiple of four, so it still sets
+  it, but saves the host's value first and puts it back.
+- **`PassBuffer::Clear` left the clear colour at transparent black.** `Ensure()`
+  clears every new buffer, so a resize or a Trace Size drag changed the host's
+  clear colour. It saves and restores `GL_COLOR_CLEAR_VALUE` now.
+
+`gvtest --glstate` sets a host-chosen state before each of 11 kinds of draw
+(first frame, steady, a repeat, a reallocation, every Background, Persistence
+on) and reports anything left different.
+
+**☠️ Nothing slow, and no shell, in a constructor.** Arena 7.29 builds a new
+instance while it deinitialises the old plugin on another thread, and the SDK's
+`instantiateGL` reads its prototype again after the constructor returns: a slow
+constructor is the window the prototype gets deleted in (Spasis crashed that
+way). The first constructor here opens the diag log, and it used to make the
+folder with `std::system( "mkdir -p '…'" )`: a shell spawned inside the host,
+about 4.6 ms, and broken by a quote anywhere in the path. It is `mkdir(2)` a
+component at a time now. `gvtest --ctor` times the first construction in a fresh
+process (0.11–0.26 ms on 2026-11-28, most of it opening the log) and the next
+nineteen (about 4 µs), against a 2 ms limit each.
+
+**Alpha through an effect is premultiplied.** Resolume hands an effect
+premultiplied colour and treats what comes back the same way (measured on
+downpour, Arena 7.29); it is a *source* whose output it reads as straight.
+Background = Alpha writes the light over nothing premultiplied, and the other
+Backgrounds add the beam to an opaque or clip background. There is no `--alpha`
+check in this repo, so that is by reading the composite, not measured.
+
+**Resolume's own preset menu.** From v0.1.1 the plugin writes six presets into
+`Documents/Resolume <Edition>/Presets/Video Effects/SW Galvo/`, so they appear in
+the dropdown at the top of the effect's panel. There is no Preset control, so
+`presets/arena.json` is written **by hand** and is the only source; the fleet's
+kit (`stoatworks-backend/resolume-presets/arena_presets.py`) builds the XML that
+`cmake/ArenaPresets.cmake` compiles in. Workflow: edit `arena.json` →
+`arena_presets.py build .` → rebuild → restart Arena (it reads the folder once,
+at startup) → `arena_presets.py check .` and `shots .`. `verify.sh` runs
+`build . --check`. Each preset writes the scanner and the beam and leaves the
+`keep` list alone: Detect On, Detail, Threshold, Stability, Trace Size, Min
+Length, Simplify, Background, Mix and Arena's Opacity, because the outline and
+the routing depend on the operator's clip. The installer runs once per process
+from the constructor (Arena lists presets after the SDK's prototype instance),
+only inside Arena or Avenue; it never deletes, never overwrites a file it didn't
+write, keeps the user's edits and deletions through a ledger in Application
+Support (`%APPDATA%` on Windows), logs one line when it does work, and stops with
+`STOATWORKS_ARENA_PRESETS=off`. `source/ArenaPresets.{h,cpp}` and the CMake file
+are vendored: fix the master and re-run its `sync.sh`. Checked in Arena 7.29 on
+macOS on 2026-11-28: all six listed, applied exactly, and the contact sheet
+looked right. On Windows: WINDOWS_PENDING.
+
 **A closed contour's first vertex must be emitted ONCE.** It is the only vertex
 the beam both departs from and arrives back at, and emitting it at both ends
 gives it one lit point more than every other corner. The symptom is subtle and
@@ -102,7 +197,8 @@ restore.** `FFGLFBO::Initialise` sizes its new colour texture under one of
 those, so *allocating a buffer silently unbinds your input texture from the
 active unit*. The symptom is the dangerous part: correct on every frame except
 the one that allocates. Every `Ensure()` in `ProcessOpenGL` therefore happens
-before anything binds a texture.
+before anything binds a texture. `ScopedSamplerActivation` has the same habit
+with the active unit, which is what `UnitTexture` is for (above).
 
 **`ffglex::FFGLFBO::Release()` leaks the colour texture.** It deletes the
 framebuffer and the depth renderbuffer, then tests `depthBufferID` a second
@@ -167,8 +263,9 @@ than letting the calibration infer one.
 plugin sees **seconds** — its detector settled on `scale=1.000000` by frame 60
 on the 2026-09-21 Windows run. Under **Arena** the host time is in
 **milliseconds** (raw ≈ 574,073 at the time of that run), which is what the
-unit detection is for and the first time that code has met a real host. Do not
-hard-code either unit, and do not assume a number logged under `oxbow` says
+unit detection is for and the first time that code has met a real host. Arena
+7.29 on macOS hands over milliseconds too (`scale=0.001000` on 2026-11-28). Do
+not hard-code either unit, and do not assume a number logged under `oxbow` says
 anything about what Arena hands over.
 
 ### Driving Arena on win-lab
@@ -188,7 +285,13 @@ while adding nothing**. Instantiation has to be driven from Arena's own effects
 browser (double-click applies to the current selection), and the proof that it
 instantiated is the plugin's **diag log**, not the clip's effect list: the
 effect lands on the composition, and `/api/v1/…/clips/1` still showed only
-`Transform` afterwards.
+`Transform` afterwards. That was 7.27.1 on win-lab. On **7.29 on macOS** the
+preset kit adds effects to a layer through
+`/composition/layers/N/effects/video/add` and reads their values back, and it
+worked; but an effect on a layer with nothing playing is never drawn, so the
+first contact sheet on 2026-11-28 was black throughout and the log had no
+`GL vendor` line until it was retaken over a picture. A value read back is not a
+frame drawn.
 
 ---
 
@@ -202,8 +305,13 @@ effect lands on the composition, and `/api/v1/…/clips/1` still showed only
                            composite.
     source/Controls.*      0..1 host parameters to physical units.
     source/PassBuffer.*    FFGLFBO with the leak fixed, three sampling modes.
-    source/Galvo.*         the plugin: parameters, buffers, the frame.
+    source/Galvo.*         the plugin: parameters, buffers, the frame, and the
+                           repeat-draw guard.
     source/Diag.*          a log file, for the shader that will not compile.
+    source/ArenaPresets.*  the installer for Resolume's own preset menu.
+                           VENDORED from stoatworks-backend/resolume-presets.
+    presets/arena.json     the six presets, by hand; presets/arena/**.xml is
+                           built from it by the kit and compiled in.
     tools/gvtest/          the offline harness.
     tools/sweep.py         no control is silently dead.
     tools/verify.sh        all of it, plus what the release job would check.
@@ -229,6 +337,8 @@ The frame, in order:
    accumulation.
 7. **composite** — output size, to the host.
 
+A repeat draw of the same instant (see the first trap) is step 7 alone.
+
 **Three things live on the CPU because GL 4.1 core cannot do them**, not
 because it was convenient: contour following is sequential pointer-chasing, and
 FFGL on macOS has no compute shaders (4.3), no SSBOs (4.3) and no image
@@ -239,7 +349,9 @@ plugin is plain C++ that a test can call with no context at all.
 
 ## What is genuinely verified, and what is assumed
 
-**Verified, by measurement, on this machine (M4 Max, macOS 26.4):**
+**Verified, by measurement, on this machine (M4 Max, macOS 26.4):** all of it
+`tools/verify.sh`, 26 checks (22 without oxbow). The figures date from
+2026-09-21 unless marked v0.1.1 (2026-11-28).
 
 - **The galvo really is a second-order system.** Step overshoot matches
   `exp(-pi z / sqrt(1-z^2))` at five dampings on both axes — 0.2537 measured
@@ -271,6 +383,14 @@ plugin is plain C++ that a test can call with no context at all.
   picture, each with the context that makes it mean anything (`tools/sweep.py`).
   `Min Length` was genuinely dead until the test card grew short dashes for it
   to drop — the control was fine; the card had nothing in the range it governs.
+- **A repeat draw changes nothing (v0.1.1).** The default look, the memory
+  turned up and restart-each-frame are byte-identical drawn once and drawn three
+  times a frame, and twelve draws at one time (a stopped clock) still scan.
+- **The host's GL state comes back (v0.1.1).** 11 kinds of draw, all leaving
+  the state as the host set it.
+- **The constructor takes microseconds (v0.1.1).** First construction
+  0.11–0.26 ms, which includes opening the log; the next nineteen about 4 µs.
+- **The preset XML is current (v0.1.1).** The kit's `build . --check`.
 - **It loads in a real FFGL host.** `oxbow selftest` instantiates it and renders
   120 frames with no GL error, reporting `SW Galvo` / `GV01` / `effect` and 28
   parameters in four groups with the About line populated.
@@ -297,6 +417,10 @@ plugin is plain C++ that a test can call with no context at all.
   Two things follow. **Lowering Trace Size is the performance control**, not
   lowering the output resolution. And a PBO would move the needle here in a way
   nothing else would — see the assumptions below.
+
+  v0.1.1 on 2026-11-28 measured 0.702 / 0.749 / 1.347 ms, readback alone 0.329 /
+  0.322 / 0.907, inside the ranges above. The harness draws each frame once; in
+  Resolume each extra view of the same instant now costs the composite alone.
 
 **Verified on Windows, on win-lab, 2026-09-21** (x64 Windows 11 Pro, **no
 GPU** — the adapter is the Microsoft Basic Display Adapter and OpenGL comes
@@ -327,17 +451,38 @@ Note what that run does **not** say. Everything ran on a software rasteriser,
 so there is **no GPU result and no performance result on Windows** — nothing was
 timed there, and the ms/frame table above stays macOS-only. Nothing beyond
 instantiation was exercised in the host either: no long session, no composition
-save and reload, no preset recall.
+save and reload, no preset recall. That was v0.1.0; v0.1.1 on Windows:
+WINDOWS_PENDING.
+
+**Run in Resolume Arena 7.29 on macOS, 2026-11-28** (v0.1.1, a local build,
+driven through Arena's REST API):
+
+- **It instantiates on the Mac's GPU.** The diag log has
+  `GL vendor=Apple renderer=Apple M4 Max version=4.1 Metal - 90.5` and
+  `initialised` from Arena, and the clock detector settled on milliseconds
+  (`scale=0.001000`).
+- **The preset installer ran** at Arena's start: `arena presets: …: 6 written,
+  0 updated, 0 unchanged, …, 0 failed`.
+- **The six presets are in Resolume's menu and apply exactly.**
+  `arena_presets.py check`: every one listed under the effect, and adding the
+  effect with each gives exactly the values `presets/arena.json` asks for.
+- **They look like what they're called.** A contact sheet from Arena's
+  composition monitor, each preset over the kit's test picture: green crisp
+  outlines for Pro Scanner Green, soft fat strokes for Hobby Galvo, the hue
+  sweep for Long Exposure Rainbow, and Too Busy to Draw caught mid-crawl with
+  almost nothing drawn.
+
+What it does **not** say: nothing was timed in Arena, the repeat-draw and
+GL-state fixes are proved in `gvtest` rather than by measuring Arena, and no
+composition was saved and reopened.
 
 **Assumed, or not yet done:**
 
-- **Never run on a GPU in Resolume.** Arena has registered, loaded and
-  instantiated it, and drew its inspector with the four groups — but only on
-  Windows and only on llvmpipe. Whether 28 controls is too many in practice and
-  whether an operator can find Blanking Delay are still untested, and so is
-  every question about speed in the host.
-- **Never instantiated in Arena on macOS.** The bundle installs and `oxbow`
-  loads it here; Resolume on this machine has not.
+- **Never run on a GPU in Resolume on Windows.** Arena there has registered,
+  loaded and instantiated it, and drew its inspector with the four groups — but
+  only on llvmpipe. On macOS it has run on the GPU (above). Whether 28 controls
+  is too many in practice and whether an operator can find Blanking Delay are
+  still untested, and so is every question about speed in the host.
 - **The kpps → bandwidth mapping is ours and is a rule of thumb.** A scanner
   rated at P pps is taken to settle a step in eight point periods at 0.7
   damping. That is stated in `Controls.h` so it can be argued with; it has not
@@ -360,8 +505,13 @@ save and reload, no preset recall.
   most valuable thing left to try.
 - **No Plotter mode**, which the spec offered as optional. The scanner is
   finished and verified; the plotter is not started.
-- **No OpenFX port**, not required for 0.1.0. The browser demo came later; see
+- **No OpenFX port**, not required for 0.1.x. The browser demo came later; see
   *The browser demo* below.
+- **The demo still describes Galvo Speed the old way.** Its Galvo Speed hint
+  says "a slow scanner both rounds corners more and runs out of points sooner",
+  and its header and description list "the rounding at speed"; `Galvo.h`'s
+  header comment says "the rounded corners at speed". Only the docs were
+  corrected in v0.1.1.
 - **`ATTRIBUTIONS.md` is still a provisional hand copy**, written in the shape
   the fleet's sync scripts generate. `sync-attributions.py` does not know this
   repo yet, so the next thing to register it in is that script's master lists.
@@ -429,16 +579,21 @@ rather than by dropping every Nth point, because dropping points from a
 corner's dwell burst is exactly the wrong place to lose them. **Persistence is
 an exposure, not a phosphor** — one decay, no colour cascade — because the
 reference is a camera watching a laser, which is how anybody has ever seen one
-photographed. **There are no factory presets**, because the fleet's preset
-mechanism carries a host-echo trap that deserves its own pass rather than being
-copied in at the end of a build.
+photographed. **There is no Preset control**, because the fleet's in-plugin
+preset mechanism carries a host-echo trap that deserves its own pass rather than
+being copied in at the end of a build. From v0.1.1 the six looks worth naming
+live in Resolume's own preset menu instead (see the traps), which needs no
+control.
 
 For the browser demo, again without asking: **the whole CPU chain is ported
 rather than a subset of it**, because every part of it is load-bearing for the
 picture — drop the tracer and there is nothing to scan, drop the scanner and
 there is no crawl, drop the corner dwell and the thing the plugin is for is
 gone. **The page's presets are the page's own** and are labelled as such, since
-the plugin ships none. And **`gvtest --pipe` reads whole frames or stops**: a
+the plugin shipped none when the page was written (its comment still says so;
+since v0.1.1 the plugin has six in Resolume's menu, which the page doesn't
+mirror). **The repeat-draw guard is not ported**, because a browser draws each
+frame once. And **`gvtest --pipe` reads whole frames or stops**: a
 partial frame at the end of a pipe is the end of the stream, not a frame to
 render, because half a frame of garbage through a plugin with memory poisons
 every frame after it.

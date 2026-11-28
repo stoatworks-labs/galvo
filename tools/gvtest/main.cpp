@@ -23,6 +23,13 @@
                                         the ratio its dwell points predict
         gvtest --bench                  ms/frame at 720p through 4K, CPU and
                                         GPU separately
+        gvtest --repeat 3 --out f.png   every frame drawn three times at the
+                                        same host time, as Resolume draws its
+                                        preview, output and thumbnails
+        gvtest --glstate                the host's GL state survives every
+                                        kind of draw
+        gvtest --ctor                   a constructor takes microseconds, the
+                                        first one in the process included
         gvtest --pipe                   raw frames in, raw frames out
 
     `--pipe` takes the fleet's frame format, so one filming script can drive
@@ -75,6 +82,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -1143,6 +1151,259 @@ int runBench( int frames, double fps )
 }
 
 //---------------------------------------------------------------------------
+// --glstate: the host's GL state is as the host left it, after every draw.
+//
+// Resolume renders the rest of the composition with whatever it finds, so a
+// binding or a clear colour left behind makes somebody else's effect look
+// broken. The state a host sets for itself -- its framebuffer, its viewport,
+// its clear colour, its blend function, its pixel-store alignment -- is set
+// here to values that are nobody's default, and FFGL's "default state" is set
+// for the rest (program, VAO, every texture unit empty, unit 0 active, blending
+// off). Then every kind of draw is made: the first frame (which allocates), a
+// steady frame, a Trace Size change (which reallocates), a repeat draw of the
+// same instant, and each Background -- and the state is compared after each.
+//---------------------------------------------------------------------------
+struct GLSnapshot
+{
+	GLint drawFBO = 0, readFBO = 0, viewport[ 4 ] = {}, program = 0, vao = 0, arrayBuffer = 0;
+	GLint activeTexture = 0, textures[ 8 ] = {}, packAlignment = 0, unpackAlignment = 0;
+	GLint blendSrcRGB = 0, blendDstRGB = 0, blendSrcA = 0, blendDstA = 0, blendEqRGB = 0, blendEqA = 0;
+	GLfloat clear[ 4 ] = {};
+	GLboolean blend = GL_FALSE, scissor = GL_FALSE, depth = GL_FALSE, cull = GL_FALSE;
+	GLboolean colourMask[ 4 ] = {};
+};
+
+GLSnapshot snapshotGL()
+{
+	GLSnapshot s;
+	glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &s.drawFBO );
+	glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &s.readFBO );
+	glGetIntegerv( GL_VIEWPORT, s.viewport );
+	glGetIntegerv( GL_CURRENT_PROGRAM, &s.program );
+	glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &s.vao );
+	glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &s.arrayBuffer );
+	glGetIntegerv( GL_ACTIVE_TEXTURE, &s.activeTexture );
+	for( int unit = 0; unit < 8; ++unit )
+	{
+		glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+		glGetIntegerv( GL_TEXTURE_BINDING_2D, &s.textures[ unit ] );
+	}
+	glActiveTexture( static_cast< GLenum >( s.activeTexture ) );
+	glGetIntegerv( GL_PACK_ALIGNMENT, &s.packAlignment );
+	glGetIntegerv( GL_UNPACK_ALIGNMENT, &s.unpackAlignment );
+	glGetIntegerv( GL_BLEND_SRC_RGB, &s.blendSrcRGB );
+	glGetIntegerv( GL_BLEND_DST_RGB, &s.blendDstRGB );
+	glGetIntegerv( GL_BLEND_SRC_ALPHA, &s.blendSrcA );
+	glGetIntegerv( GL_BLEND_DST_ALPHA, &s.blendDstA );
+	glGetIntegerv( GL_BLEND_EQUATION_RGB, &s.blendEqRGB );
+	glGetIntegerv( GL_BLEND_EQUATION_ALPHA, &s.blendEqA );
+	glGetFloatv( GL_COLOR_CLEAR_VALUE, s.clear );
+	s.blend   = glIsEnabled( GL_BLEND );
+	s.scissor = glIsEnabled( GL_SCISSOR_TEST );
+	s.depth   = glIsEnabled( GL_DEPTH_TEST );
+	s.cull    = glIsEnabled( GL_CULL_FACE );
+	glGetBooleanv( GL_COLOR_WRITEMASK, s.colourMask );
+	return s;
+}
+
+/// Every field that differs, by name, with its value before and after.
+std::vector< std::string > diffGL( const GLSnapshot& a, const GLSnapshot& b )
+{
+	std::vector< std::string > out;
+	auto check = [ &out ]( const char* name, double before, double after ) {
+		if( before != after )
+		{
+			char line[ 160 ];
+			std::snprintf( line, sizeof( line ), "%s %g -> %g", name, before, after );
+			out.push_back( line );
+		}
+	};
+	check( "draw framebuffer", a.drawFBO, b.drawFBO );
+	check( "read framebuffer", a.readFBO, b.readFBO );
+	for( int i = 0; i < 4; ++i )
+		check( "viewport", a.viewport[ i ], b.viewport[ i ] );
+	check( "program", a.program, b.program );
+	check( "vertex array", a.vao, b.vao );
+	check( "array buffer", a.arrayBuffer, b.arrayBuffer );
+	check( "active texture unit", a.activeTexture - GL_TEXTURE0, b.activeTexture - GL_TEXTURE0 );
+	for( int unit = 0; unit < 8; ++unit )
+	{
+		const std::string name = "texture on unit " + std::to_string( unit );
+		check( name.c_str(), a.textures[ unit ], b.textures[ unit ] );
+	}
+	check( "pack alignment", a.packAlignment, b.packAlignment );
+	check( "unpack alignment", a.unpackAlignment, b.unpackAlignment );
+	check( "blend src rgb", a.blendSrcRGB, b.blendSrcRGB );
+	check( "blend dst rgb", a.blendDstRGB, b.blendDstRGB );
+	check( "blend src alpha", a.blendSrcA, b.blendSrcA );
+	check( "blend dst alpha", a.blendDstA, b.blendDstA );
+	check( "blend equation rgb", a.blendEqRGB, b.blendEqRGB );
+	check( "blend equation alpha", a.blendEqA, b.blendEqA );
+	for( int i = 0; i < 4; ++i )
+		check( "clear colour", a.clear[ i ], b.clear[ i ] );
+	check( "blend enabled", a.blend, b.blend );
+	check( "scissor test", a.scissor, b.scissor );
+	check( "depth test", a.depth, b.depth );
+	check( "cull face", a.cull, b.cull );
+	for( int i = 0; i < 4; ++i )
+		check( "colour mask", a.colourMask[ i ], b.colourMask[ i ] );
+	return out;
+}
+
+int runGLStateCheck()
+{
+	const int width = 640, height = 360;
+	Galvo plugin;
+	FFGLViewportStruct viewport = {};
+	viewport.width  = static_cast< FFUInt32 >( width );
+	viewport.height = static_cast< FFUInt32 >( height );
+	if( plugin.InitGL( &viewport ) != FF_SUCCESS )
+	{
+		std::fprintf( stderr, "InitGL failed -- see the diagnostics log for which shader\n" );
+		return 1;
+	}
+	Rig rig( width, height, buildCard( width, height ) );
+
+	//The host's own state: values that are nobody's default, so a plugin that
+	//"restores" by writing the default is caught as surely as one that forgets.
+	auto hostState = [ & ]() {
+		glBindFramebuffer( GL_FRAMEBUFFER, rig.fbo );
+		glViewport( 3, 5, width - 7, height - 11 );
+		glClearColor( 0.25f, 0.5f, 0.75f, 0.125f );
+		glDisable( GL_BLEND );
+		glBlendFuncSeparate( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA );
+		glPixelStorei( GL_PACK_ALIGNMENT, 8 );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 2 );
+		glUseProgram( 0 );
+		glBindVertexArray( 0 );
+		glBindBuffer( GL_ARRAY_BUFFER, 0 );
+		for( int unit = 7; unit >= 0; --unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glBindTexture( GL_TEXTURE_2D, 0 );
+		}
+	};
+
+	struct Draw
+	{
+		const char* what;
+		int frame;
+		const char* setting;
+	};
+	const Draw draws[] = {
+		{ "first frame (allocates)", 0, nullptr },
+		{ "steady frame", 1, nullptr },
+		{ "steady frame", 2, nullptr },
+		{ "the same instant again (a repeat draw)", 2, nullptr },
+		{ "Trace Size changed (reallocates)", 3, "Trace Size=480" },
+		{ "Background = Clip", 4, "Background=1" },
+		{ "Background = Dimmed Clip", 5, "Background=2" },
+		{ "Background = Alpha", 6, "Background=3" },
+		{ "Background = Edge Mask", 7, "Background=4" },
+		{ "Persistence on", 8, "Persistence=0.5" },
+		{ "steady frame", 9, nullptr },
+	};
+
+	int failures = 0;
+	for( const Draw& draw : draws )
+	{
+		if( draw.setting != nullptr )
+		{
+			std::string error;
+			if( !applySetting( plugin, draw.setting, error ) )
+			{
+				std::fprintf( stderr, "%s: %s\n", draw.setting, error.c_str() );
+				return 2;
+			}
+		}
+		driveClock( plugin, draw.frame, 60.0 );
+		hostState();
+		const GLSnapshot before = snapshotGL();
+		if( plugin.ProcessOpenGL( &rig.process ) != FF_SUCCESS )
+		{
+			std::printf( "  %-40s ProcessOpenGL failed\n", draw.what );
+			++failures;
+			continue;
+		}
+		const GLSnapshot after                 = snapshotGL();
+		const std::vector< std::string > leaks = diffGL( before, after );
+		if( leaks.empty() )
+			std::printf( "  %-40s state as the host left it\n", draw.what );
+		else
+		{
+			++failures;
+			std::printf( "  %-40s LEFT CHANGED:", draw.what );
+			for( const std::string& leak : leaks )
+				std::printf( " [%s]", leak.c_str() );
+			std::printf( "\n" );
+		}
+	}
+	plugin.DeInitGL();
+
+	const int total = static_cast< int >( sizeof( draws ) / sizeof( draws[ 0 ] ) );
+	if( failures == 0 )
+		std::printf( "glstate: ok, %d draws, GL state as the host left it after every one\n", total );
+	else
+		std::printf( "glstate: %d of %d draws FAILED\n", failures, total );
+	return failures;
+}
+
+//---------------------------------------------------------------------------
+// --ctor: a constructor takes microseconds, the first one included.
+//
+// Arena 7.29 deinitialises a plugin on one thread while it instantiates the
+// next on another, and the SDK's instantiateGL constructs the new instance --
+// and, when the prototype is gone, the prototype too -- before it reads the
+// prototype's defaults. A slow constructor is a wide window for the prototype
+// to be deleted underneath it (Spasis crashed Arena that way). So the FIRST
+// construction in the process is timed as well as the steady ones: that is
+// the one that sets up the diagnostics log. Run in a fresh process, before
+// anything else here constructs a Galvo.
+//---------------------------------------------------------------------------
+int runCtorCheck()
+{
+	//Two milliseconds is generous for a constructor that sets parameters and
+	//appends one log line, and still half of what the old one took to spawn a
+	//shell for `mkdir -p` -- the thing this exists to catch, along with device
+	//enumeration, file scans and shader compiles.
+	constexpr double kLimitMs = 2.0;
+	constexpr int kCount      = 20;
+
+	//libc loads the time-zone database on the first localtime() in a process,
+	//0.3-0.5 ms here. A host has long since paid that -- Resolume timestamps
+	//its own log -- so it is paid up front rather than charged to the plugin.
+	{
+		const std::time_t now = std::time( nullptr );
+		std::tm local {};
+		localtime_r( &now, &local );
+	}
+
+	double first = 0.0, worst = 0.0, total = 0.0;
+	for( int i = 0; i < kCount; ++i )
+	{
+		const auto start = std::chrono::steady_clock::now();
+		{
+			Galvo plugin;
+		}
+		const double ms = std::chrono::duration< double, std::milli >( std::chrono::steady_clock::now() - start ).count();
+		if( i == 0 )
+			first = ms;
+		else
+		{
+			worst = std::max( worst, ms );
+			total += ms;
+		}
+	}
+	const double mean = total / static_cast< double >( kCount - 1 );
+
+	std::printf( "  first construction %.3f ms; the next %d: mean %.3f ms, worst %.3f ms (limit %.1f ms each)\n", first,
+	             kCount - 1, mean, worst, kLimitMs );
+	const bool ok = first <= kLimitMs && worst <= kLimitMs;
+	std::printf( ok ? "ctor: ok\n" : "ctor: FAILED\n" );
+	return ok ? 0 : 1;
+}
+
+//---------------------------------------------------------------------------
 //---------------------------------------------------------------------------
 // --pipe: raw RGBA frames in, raw RGBA frames out, through the real plugin.
 //
@@ -1353,6 +1614,10 @@ void usage()
 		"  --energy          the light in a frame does not depend on the galvo\n"
 		"  --dwell           a corner is brighter than a side by what its dwell predicts\n"
 		"  --bench           time ProcessOpenGL at 720p, 1080p and 4K\n"
+		"  --repeat N        draw every frame N times at the same host time, as Resolume\n"
+		"                    does for its preview, output and thumbnails (default 1)\n"
+		"  --glstate         the host's GL state survives every kind of draw\n"
+		"  --ctor            constructing the plugin takes microseconds, the first time too\n"
 		"  --pipe            raw RGBA frames on stdin, raw RGBA frames on stdout\n"
 		"  --script PATH     parameter cues for --pipe: 'frame Parameter Name value'\n"
 		"  --help\n" );
@@ -1363,11 +1628,12 @@ int main( int argc, char** argv )
 {
 	std::string outPath = "/tmp/galvo.png";
 	std::string cardPath;
-	int width = 1280, height = 720, frames = 12;
+	int width = 1280, height = 720, frames = 12, repeat = 1;
 	double fps  = 60.0;
 	float noise = 0.0f;
 	bool wantList = false, wantTrace = false, wantStep = false, wantBudget = false;
 	bool wantEnergy = false, wantDwell = false, wantBench = false, wantPipe = false;
+	bool wantGLState = false, wantCtor = false;
 	std::string scriptPath;
 	std::vector< std::string > settings;
 
@@ -1416,6 +1682,12 @@ int main( int argc, char** argv )
 			wantBench = true;
 		else if( argument == "--pipe" )
 			wantPipe = true;
+		else if( argument == "--repeat" && hasNext )
+			repeat = std::atoi( argv[ ++i ] );
+		else if( argument == "--glstate" )
+			wantGLState = true;
+		else if( argument == "--ctor" )
+			wantCtor = true;
 		else if( argument == "--script" && hasNext )
 			scriptPath = argv[ ++i ];
 		else
@@ -1426,11 +1698,16 @@ int main( int argc, char** argv )
 		}
 	}
 
-	if( width <= 0 || height <= 0 || frames <= 0 || fps <= 0.0 )
+	if( width <= 0 || height <= 0 || frames <= 0 || fps <= 0.0 || repeat <= 0 )
 	{
-		std::fprintf( stderr, "size, frames and fps must all be positive\n" );
+		std::fprintf( stderr, "size, frames, fps and repeat must all be positive\n" );
 		return 2;
 	}
+
+	//First of all, before anything else in this process constructs a Galvo:
+	//the first construction is the one being timed.
+	if( wantCtor )
+		return runCtorCheck();
 
 	//The checks that need no GPU, answered before a context is made -- which
 	//also means they run on a machine where making one fails.
@@ -1479,6 +1756,8 @@ int main( int argc, char** argv )
 		result = runDwellCheck();
 	else if( wantBench )
 		result = runBench( std::max( frames, 30 ), fps );
+	else if( wantGLState )
+		result = runGLStateCheck();
 	else
 	{
 		Galvo plugin;
@@ -1506,15 +1785,24 @@ int main( int argc, char** argv )
 
 		//Several frames, not one: the temporal filter needs a few to settle,
 		//and the scanner needs at least one frame to have scanned anything.
+		//
+		//`--repeat N` draws each frame N times at the same host time, which is
+		//what Resolume does -- the preview, the output and a thumbnail are each
+		//a draw of the same instant. The picture after the last draw must be
+		//the picture one draw makes; tools/verify.sh compares them byte for
+		//byte.
 		for( int frame = 0; frame < frames; ++frame )
 		{
 			driveClock( plugin, frame, fps );
 			if( noise > 0.0f )
 				rig.upload( addNoise( card, frame, noise ) );
-			if( rig.render( plugin ) != FF_SUCCESS )
+			for( int draw = 0; draw < repeat; ++draw )
 			{
-				std::fprintf( stderr, "ProcessOpenGL failed on frame %d\n", frame );
-				return 1;
+				if( rig.render( plugin ) != FF_SUCCESS )
+				{
+					std::fprintf( stderr, "ProcessOpenGL failed on frame %d\n", frame );
+					return 1;
+				}
 			}
 		}
 

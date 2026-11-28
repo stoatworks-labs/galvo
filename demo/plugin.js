@@ -1760,7 +1760,7 @@ const demo = mountDemo({
     }),
 
     integer('galvoSpeed', 'Galvo Speed', 30, 'Scanner',
-      'kpps, like the number on the side of a real scanner. 8 is a hobby galvo, 60 is a good one. It sets both the point budget per frame and — through the settling-time rule in Controls.cpp — the mirrors’ natural frequency, so a slow scanner both rounds corners more and runs out of points sooner.'),
+      'kpps, like the number on the side of a real scanner. 8 is a hobby galvo, 60 is a good one. It sets the point budget per frame, so a slow scanner runs out of points sooner and a busy frame crawls and flickers. The mirrors’ natural frequency scales with it (the settling-time rule in Controls.cpp), so the path itself is the same at any speed: corners round with Density, Corner Dwell and Damping.'),
     std('damping', 'Damping', 0.375, 'Scanner', {
       display: (v) => `ζ ${dampingFromParam(v).toFixed(2)}`,
       hint: 'The galvo’s damping ratio. Under 1 overshoots and rings through every corner; over 1 rounds every corner without ringing. 0.7 is the default and is what the ILDA test pattern assumes.',
@@ -1812,7 +1812,8 @@ const demo = mountDemo({
   // running out of scanner.
   sources: ['alpha', 'spot', 'grid', 'bars', 'scene', 'detail'],
 
-  // The plugin ships no factory presets, so unlike macroblock's and vectrix's
+  // The plugin has no Preset control (its six presets live in Resolume's own
+  // preset menu, from presets/arena.json), so unlike macroblock's and vectrix's
   // these are the page's own — expressed entirely in the plugin's parameters
   // and reachable with the sliders.
   presets: {

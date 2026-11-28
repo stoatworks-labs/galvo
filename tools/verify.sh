@@ -46,6 +46,15 @@
 #              rate. The test the renderer exists to pass.
 #   dwell      a corner is brighter than the side by the ratio its dwell points
 #              predict, and the side matches its own closed form
+#   glstate    the host's framebuffer, viewport, clear colour, blend state,
+#              pixel-store alignment and texture units are as it left them,
+#              after every kind of draw
+#   ctor       constructing the plugin takes microseconds, the first one too:
+#              Arena deletes the SDK's prototype on another thread while a slow
+#              constructor is still running
+#   repeat     an instant drawn three times (Resolume's preview, output and
+#              thumbnails) leaves the picture one draw leaves, byte for byte,
+#              and a stopped clock still scans
 #   sweep      no control is silently dead. A GLSL uniform whose name does not
 #              match the C++ is ignored without a word, so this is the only
 #              thing standing between a typo and a shipped slider that does
@@ -222,7 +231,7 @@ fi
 TEST="$UNIVERSAL/gvtest"
 
 step "the checks"
-for check in trace step budget energy dwell; do
+for check in trace step budget energy dwell glstate ctor; do
 	log="/tmp/galvo-$check.log"
 	if "$TEST" "--$check" >"$log" 2>&1; then
 		pass "gvtest --$check"
@@ -231,6 +240,46 @@ for check in trace step budget energy dwell; do
 		tail -12 "$log"
 	fi
 done
+
+#---------------------------------------------------------------------------
+# Repeat draws. Resolume draws each instant two or more times -- the preview,
+# the output, a thumbnail -- with SetTime repeating the same time, and every
+# part of this plugin with memory (the stabilise filter, the scanner, the
+# accumulation buffer) used to step again on each. So: every frame drawn
+# three times must leave the picture one draw leaves, byte for byte, in the
+# default look, with the memory turned up (noise, Stability, Persistence and a
+# crawling 8 kpps scanner), and restarting each frame. Then the guard's other
+# half: twelve draws at one time is a STOPPED clock, not a repeat, and the
+# scanner must keep scanning rather than freeze.
+#---------------------------------------------------------------------------
+step "repeat draws: an instant drawn three times is drawn once"
+rdir=$( mktemp -d )
+repeat_case() {
+	local name="$1"; shift
+	if "$TEST" "$@" --out "$rdir/$name-1.png" >/dev/null 2>&1 \
+	   && "$TEST" "$@" --repeat 3 --out "$rdir/$name-3.png" >/dev/null 2>&1; then
+		if cmp -s "$rdir/$name-1.png" "$rdir/$name-3.png"; then
+			pass "$name: once and three times are identical"
+		else
+			fail "$name: drawing each instant three times changed the picture"
+		fi
+	else
+		fail "$name: gvtest failed to render"
+	fi
+}
+repeat_case "default look"
+repeat_case "memory turned up" --frames 24 --noise 0.1 --set "Persistence=0.6" --set "Stability=0.8" --set "Galvo Speed=8"
+repeat_case "restart each frame" --set "Frame Sync=1" --set "Galvo Speed=8"
+if "$TEST" --repeat 12 --out "$rdir/stopped.png" >/dev/null 2>&1 && [ -f "$rdir/default look-1.png" ]; then
+	if cmp -s "$rdir/default look-1.png" "$rdir/stopped.png"; then
+		fail "a stopped clock froze the scanner (twelve draws at one time drew nothing new)"
+	else
+		pass "a stopped clock still scans"
+	fi
+else
+	fail "stopped clock: gvtest failed to render"
+fi
+rm -rf "$rdir"
 
 step "sweep: no control silently dead"
 if python3 tools/sweep.py --binary "$TEST" >/tmp/galvo-sweep.log 2>&1; then
@@ -308,6 +357,24 @@ if [ "$(uname)" = "Darwin" ] && [ -d "$BUNDLE" ]; then
 	else
 		printf '   skipped: oxbow not built at %s\n' "$OXBOW"
 	fi
+fi
+
+# ---------------------------------------------------------------------------
+# Resolume's own preset menu.
+#
+# presets/arena.json is written by hand (there is no Preset control), and
+# the XML CMake compiles in is built from it by
+# stoatworks-backend/resolume-presets. It must be current. The kit lives outside this repo, so a machine
+# without the backend checkout skips that half.
+# ---------------------------------------------------------------------------
+step "Arena presets"
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then
+	printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+	pass "presets/arena/**.xml agrees with presets/arena.json"
+else
+	fail "presets/arena/**.xml is stale: run $KIT build ."
 fi
 
 printf '\n'

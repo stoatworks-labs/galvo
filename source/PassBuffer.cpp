@@ -75,10 +75,15 @@ void PassBuffer::Clear()
 	if( fboID == 0 )
 		return;
 
+	//The clear colour is the host's too. Ensure() clears every new buffer, so
+	//a Trace Size drag or a resize used to hand the host back a clear colour of
+	//transparent black (`gvtest --glstate`).
 	GLint previousFBO           = 0;
 	GLint previousViewport[ 4 ] = { 0, 0, 0, 0 };
+	GLfloat previousClear[ 4 ]  = { 0.0f, 0.0f, 0.0f, 0.0f };
 	glGetIntegerv( GL_FRAMEBUFFER_BINDING, &previousFBO );
 	glGetIntegerv( GL_VIEWPORT, previousViewport );
+	glGetFloatv( GL_COLOR_CLEAR_VALUE, previousClear );
 
 	glBindFramebuffer( GL_FRAMEBUFFER, fboID );
 	glViewport( 0, 0, width, height );
@@ -87,6 +92,7 @@ void PassBuffer::Clear()
 
 	glBindFramebuffer( GL_FRAMEBUFFER, previousFBO );
 	glViewport( previousViewport[ 0 ], previousViewport[ 1 ], previousViewport[ 2 ], previousViewport[ 3 ] );
+	glClearColor( previousClear[ 0 ], previousClear[ 1 ], previousClear[ 2 ], previousClear[ 3 ] );
 }
 
 void PassBuffer::GenerateMipmaps()

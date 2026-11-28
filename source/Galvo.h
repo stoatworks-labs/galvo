@@ -145,6 +145,10 @@ public:
 	};
 
 private:
+	/// Step 7, and the whole of a repeat draw: the beam over the chosen
+	/// background, straight into the host's framebuffer at its own viewport.
+	void Composite( const GLint hostViewport[ 4 ] );
+
 	ffglex::FFGLShader copyShader;
 	ffglex::FFGLShader edgeShader;
 	ffglex::FFGLShader stabiliseShader;
@@ -194,6 +198,23 @@ private:
 	int secondsVotes    = 0;
 	int millisVotes     = 0;
 	int clockFrames     = 0;
+
+	//---------------------------------------------------------------------
+	// Repeat draws.
+	//
+	// Resolume draws each instant two or more times -- the preview, the
+	// output, a thumbnail -- with SetTime repeating the same time. Everything
+	// in this plugin with memory is stepped per draw: the stabilise filter,
+	// the scanner's cursor and mirrors, the accumulation buffer. Stepped
+	// again, the second draw scanned another kMinFrame of points on top, so
+	// a frame crawled faster, Stability lasted half as long, and with
+	// Persistence at 0 the second draw cleared the light and showed only
+	// what the beam drew in that extra quarter-frame: a fragment of the
+	// outline. A repeat now draws the last result again and steps nothing.
+	//---------------------------------------------------------------------
+	double lastDrawRaw = -1.0;///< host time of the last draw that stepped, raw
+	int repeatRun      = 0;   ///< repeats in a row; past kMaxRepeats the clock has stopped
+	bool haveFrame     = false;///< the buffers hold a finished frame to draw again
 
 	float params[ PT_COUNT ] = {};
 

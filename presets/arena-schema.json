@@ -1,0 +1,225 @@
+{
+  "SW Galvo": {
+    "uid": "GV01",
+    "kind": "effect",
+    "harvested_from": "Arena 7.29.0",
+    "params": [
+      {
+        "name": "Opacity",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0,
+        "drywet": true
+      },
+      {
+        "name": "Detect On",
+        "type": "choice",
+        "options": [
+          "Luma",
+          "Alpha",
+          "Chroma",
+          "Luma or Alpha"
+        ],
+        "default": "Luma or Alpha",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "default_value": 3.0
+      },
+      {
+        "name": "Detail",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.20000000298023224
+      },
+      {
+        "name": "Threshold",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.6499999761581421
+      },
+      {
+        "name": "Stability",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.3499999940395355
+      },
+      {
+        "name": "Trace Size",
+        "type": "range",
+        "min": 160.0,
+        "max": 640.0,
+        "default": 320.0
+      },
+      {
+        "name": "Min Length",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.15000000596046448
+      },
+      {
+        "name": "Simplify",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.25
+      },
+      {
+        "name": "Galvo Speed",
+        "type": "range",
+        "min": 8.0,
+        "max": 60.0,
+        "default": 30.0
+      },
+      {
+        "name": "Damping",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.375
+      },
+      {
+        "name": "Density",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5400000214576721
+      },
+      {
+        "name": "Corner Dwell",
+        "type": "range",
+        "min": 0.0,
+        "max": 8.0,
+        "default": 3.0
+      },
+      {
+        "name": "Blanking Delay",
+        "type": "range",
+        "min": -8.0,
+        "max": 8.0,
+        "default": 0.0
+      },
+      {
+        "name": "Scan Rate Floor",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Frame Sync",
+        "type": "choice",
+        "options": [
+          "Free Running",
+          "Restart Each Frame"
+        ],
+        "default": "Free Running",
+        "values": [
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Spot",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.3499999940395355
+      },
+      {
+        "name": "Brightness",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Persistence",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Colour Mode",
+        "type": "choice",
+        "options": [
+          "Clip",
+          "Palette",
+          "White"
+        ],
+        "default": "Clip",
+        "values": [
+          0.0,
+          1.0,
+          2.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Colour",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.10000000149011612
+      },
+      {
+        "name": "Colour_Green",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0
+      },
+      {
+        "name": "Colour_Blue",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.20000000298023224
+      },
+      {
+        "name": "Hue Spread",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Background",
+        "type": "choice",
+        "options": [
+          "Black",
+          "Clip",
+          "Dimmed Clip",
+          "Alpha",
+          "Edge Mask"
+        ],
+        "default": "Black",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Mix",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0
+      }
+    ]
+  }
+}

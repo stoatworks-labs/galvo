@@ -1,0 +1,140 @@
+{
+  "SW Galvo": {
+    "kind": "effect",
+    "uid": "GV01",
+    "keep": [
+      "Detect On",
+      "Detail",
+      "Threshold",
+      "Stability",
+      "Trace Size",
+      "Min Length",
+      "Simplify",
+      "Background",
+      "Mix",
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "Pro Scanner Green",
+        "params": {
+          "Galvo Speed": 60,
+          "Damping": 0.5,
+          "Density": 0.6,
+          "Corner Dwell": 3,
+          "Blanking Delay": 0,
+          "Scan Rate Floor": 0.0,
+          "Frame Sync": "Free Running",
+          "Spot": 0.25,
+          "Brightness": 0.5,
+          "Persistence": 0.0,
+          "Colour Mode": "Palette",
+          "Colour": 0.1,
+          "Colour_Green": 1.0,
+          "Colour_Blue": 0.2,
+          "Hue Spread": 0.0
+        }
+      },
+      {
+        "name": "Hobby Galvo",
+        "params": {
+          "Galvo Speed": 8,
+          "Damping": 0.75,
+          "Density": 0.3,
+          "Corner Dwell": 0,
+          "Blanking Delay": 0,
+          "Scan Rate Floor": 0.0,
+          "Frame Sync": "Free Running",
+          "Spot": 0.45,
+          "Brightness": 0.5,
+          "Persistence": 0.35,
+          "Colour Mode": "Clip",
+          "Colour": 0.1,
+          "Colour_Green": 1.0,
+          "Colour_Blue": 0.2,
+          "Hue Spread": 0.0
+        }
+      },
+      {
+        "name": "Ringing Mirrors",
+        "params": {
+          "Galvo Speed": 30,
+          "Damping": 0.0,
+          "Density": 0.35,
+          "Corner Dwell": 0,
+          "Blanking Delay": 0,
+          "Scan Rate Floor": 0.0,
+          "Frame Sync": "Free Running",
+          "Spot": 0.35,
+          "Brightness": 0.5,
+          "Persistence": 0.0,
+          "Colour Mode": "Clip",
+          "Colour": 0.1,
+          "Colour_Green": 1.0,
+          "Colour_Blue": 0.2,
+          "Hue Spread": 0.0
+        }
+      },
+      {
+        "name": "Hooks and Tails",
+        "params": {
+          "Galvo Speed": 45,
+          "Damping": 0.375,
+          "Density": 0.54,
+          "Corner Dwell": 3,
+          "Blanking Delay": -5,
+          "Scan Rate Floor": 0.0,
+          "Frame Sync": "Free Running",
+          "Spot": 0.35,
+          "Brightness": 0.5,
+          "Persistence": 0.0,
+          "Colour Mode": "Clip",
+          "Colour": 0.1,
+          "Colour_Green": 1.0,
+          "Colour_Blue": 0.2,
+          "Hue Spread": 0.0
+        }
+      },
+      {
+        "name": "Long Exposure Rainbow",
+        "params": {
+          "Galvo Speed": 12,
+          "Damping": 0.375,
+          "Density": 0.54,
+          "Corner Dwell": 3,
+          "Blanking Delay": 0,
+          "Scan Rate Floor": 0.0,
+          "Frame Sync": "Free Running",
+          "Spot": 0.35,
+          "Brightness": 0.34,
+          "Persistence": 0.62,
+          "Colour Mode": "Palette",
+          "Colour": 1.0,
+          "Colour_Green": 0.1,
+          "Colour_Blue": 0.1,
+          "Hue Spread": 0.5
+        }
+      },
+      {
+        "name": "Too Busy to Draw",
+        "params": {
+          "Galvo Speed": 8,
+          "Damping": 0.375,
+          "Density": 0.95,
+          "Corner Dwell": 3,
+          "Blanking Delay": 0,
+          "Scan Rate Floor": 0.0,
+          "Frame Sync": "Free Running",
+          "Spot": 0.35,
+          "Brightness": 0.5,
+          "Persistence": 0.0,
+          "Colour Mode": "Clip",
+          "Colour": 0.1,
+          "Colour_Green": 1.0,
+          "Colour_Blue": 0.2,
+          "Hue Spread": 0.0
+        }
+      }
+    ]
+  }
+}
