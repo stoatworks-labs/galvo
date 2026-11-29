@@ -172,7 +172,7 @@ Support (`%APPDATA%` on Windows), logs one line when it does work, and stops wit
 `STOATWORKS_ARENA_PRESETS=off`. `source/ArenaPresets.{h,cpp}` and the CMake file
 are vendored: fix the master and re-run its `sync.sh`. Checked in Arena 7.29 on
 macOS on 2026-11-28: all six listed, applied exactly, and the contact sheet
-looked right. On Windows: WINDOWS_PENDING.
+looked right. On Windows: in Arena 7.27.1 in a virtual machine with no graphics card, the CI build loads with all 29 controls as they should be, draws, and lists all six presets, each recalling exactly.
 
 **A closed contour's first vertex must be emitted ONCE.** It is the only vertex
 the beam both departs from and arrives back at, and emitting it at both ends
@@ -452,7 +452,7 @@ so there is **no GPU result and no performance result on Windows** — nothing w
 timed there, and the ms/frame table above stays macOS-only. Nothing beyond
 instantiation was exercised in the host either: no long session, no composition
 save and reload, no preset recall. That was v0.1.0; v0.1.1 on Windows:
-WINDOWS_PENDING.
+in Arena 7.27.1 in a virtual machine with no graphics card, the CI build loads with all 29 controls as they should be, draws, and lists all six presets, each recalling exactly.
 
 **Run in Resolume Arena 7.29 on macOS, 2026-11-28** (v0.1.1, a local build,
 driven through Arena's REST API):

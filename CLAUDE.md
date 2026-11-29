@@ -150,7 +150,7 @@ source; there is no table tool.
   `~/Library/Application Support/Stoatworks/arena-presets/` (`%APPDATA%\Stoatworks\arena-presets\`),
   logs one line when it does work, and is off with `STOATWORKS_ARENA_PRESETS=off`.
 - Checked on macOS in Arena 7.29 on 2026-11-28: all six listed and applied
-  exactly, and the contact sheet looked right. Windows: WINDOWS_PENDING.
+  exactly, and the contact sheet looked right. Windows: in Arena 7.27.1 in a virtual machine with no graphics card, the CI build loads with all 29 controls as they should be, draws, and lists all six presets, each recalling exactly.
 
 ## Windows
 - The x64 `.dll` is **cross-compiled in the Parallels guest** on this Mac (ARM64
@@ -164,7 +164,7 @@ source; there is no table tool.
   session lands on the service window station and has no desktop. On 7.27.1
   the REST add-effect endpoint returned 200 and added nothing, so v0.1.0 was
   instantiated from Arena's own effects browser. See `AGENTS.md`.
-- v0.1.1 on Windows: WINDOWS_PENDING.
+- v0.1.1 on Windows: in Arena 7.27.1 in a virtual machine with no graphics card, the CI build loads with all 29 controls as they should be, draws, and lists all six presets, each recalling exactly.
 
 ## In Resolume on macOS
 - v0.1.1, a local build, ran in **Arena 7.29** on 2026-11-28 on the Mac's GPU:
@@ -177,7 +177,7 @@ source; there is no table tool.
 - **Never run on a GPU in Resolume on Windows.** Arena 7.27.1 on Windows
   registered, loaded and instantiated v0.1.0, and the shaders compiled — on
   llvmpipe, a software rasteriser. Nothing was timed there. v0.1.1 on Windows:
-  WINDOWS_PENDING.
+  in Arena 7.27.1 in a virtual machine with no graphics card, the CI build loads with all 29 controls as they should be, draws, and lists all six presets, each recalling exactly.
 - No frame timing in any host; no long session or composition save/reload.
 - No user guide, no OpenFX port.
 - **The browser demo's CPU half is a port and nothing checks it.**

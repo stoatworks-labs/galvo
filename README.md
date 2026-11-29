@@ -11,7 +11,7 @@
 > compiling, but on a **software rasteriser**. v0.1.1 has run in **Arena 7.29
 > on macOS**, on the Mac's GPU: its six presets install, list and apply
 > exactly, and a contact sheet of them snapshotted from Arena looked right.
-> v0.1.1 on Windows: WINDOWS_PENDING. It has never driven a real laser. Check
+> v0.1.1 on Windows: in Arena 7.27.1 in a virtual machine with no graphics card, the CI build loads with all 29 controls as they should be, draws, and lists all six presets, each recalling exactly. It has never driven a real laser. Check
 > it in your own rig before you trust it in front of an audience.
 
 An ILDA laser projector, as an FFGL effect for [Resolume](https://resolume.com)
@@ -271,7 +271,7 @@ macOS 26.4, except the three Windows rows, which come from a run of v0.1.0 on
 | Constructor (v0.1.1) | `--ctor`: the first construction 0.11–0.26 ms (it was about 4.6 ms), the next ones about 4 µs |
 | In an FFGL host (macOS) | `oxbow` instantiates it and renders 120 frames, no GL error |
 | In Resolume, on macOS (v0.1.1) | Arena 7.29 loads it on the Mac's GPU (`GL vendor=Apple renderer=Apple M4 Max`), with the host clock in milliseconds; all six presets are listed, apply exactly the values `presets/arena.json` asks for, and a contact sheet of them from Arena's composition monitor looked right. Nothing was timed |
-| In Resolume, on Windows (v0.1.1) | WINDOWS_PENDING |
+| In Resolume, on Windows (v0.1.1) | in Arena 7.27.1 in a virtual machine with no graphics card, the CI build loads with all 29 controls as they should be, draws, and lists all six presets, each recalling exactly |
 | In Resolume, on Windows (v0.1.0) | Arena 7.27.1 (build 15990) lists `SW Galvo` under `idstring` `GV01` among 112 video effects, loads the DLL, and instantiates it from Arena's own effects browser; the shaders compile and it logs `initialised`. On **Mesa llvmpipe**, a software rasteriser — no GPU, and nothing was timed |
 | In an FFGL host on x64 Windows | `oxbow selftest`: 120 frames, gl error `0x0`, **PASS**, with 35,726 of 921,600 pixels lit (3.9%) |
 | macOS binary | a local build is universal (`x86_64 arm64`), exports `plugMain`, and ad-hoc signs |
@@ -303,7 +303,7 @@ platform.
 **Not yet done:** never used to drive a real laser: this models an ILDA
 scanner, and it doesn't output ILDA. Never run on a GPU in Resolume on Windows:
 the 2026-09-21 run was on a software rasteriser. v0.1.1 on Windows:
-WINDOWS_PENDING. No frame timing in any host. No long session
+in Arena 7.27.1 in a virtual machine with no graphics card, the CI build loads with all 29 controls as they should be, draws, and lists all six presets, each recalling exactly. No frame timing in any host. No long session
 and no composition save and reload in the host; the preset check sets values
 and reads them back, which isn't a saved composition coming back. No OpenFX
 port, no user guide, and no Plotter mode. The
