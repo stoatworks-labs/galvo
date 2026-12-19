@@ -34,14 +34,14 @@ the offline harness.</sub>
 
 ## Download
 
-**[v0.1.1](https://github.com/stoatworks-labs/galvo/releases/tag/v0.1.1)** — prebuilt for macOS and Windows. Pick your platform:
+**[v0.1.2](https://github.com/stoatworks-labs/galvo/releases/tag/v0.1.2)** — prebuilt for macOS and Windows. Pick your platform:
 
 <details>
 <summary><b>macOS</b> — Universal (Apple Silicon + Intel)</summary>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| Universal (Apple Silicon + Intel) · .dmg disk image | [`galvo-0.1.1-macos-universal.dmg`](https://github.com/stoatworks-labs/galvo/releases/download/v0.1.1/galvo-0.1.1-macos-universal.dmg) | 290 KB |
+| Universal (Apple Silicon + Intel) · .dmg disk image | [`galvo-0.1.2-macos-universal.dmg`](https://github.com/stoatworks-labs/galvo/releases/download/v0.1.2/galvo-0.1.2-macos-universal.dmg) | 290 KB |
 | Universal (Apple Silicon + Intel) · .zip archive | [`galvo-macos-universal.zip`](https://github.com/stoatworks-labs/galvo/releases/latest/download/galvo-macos-universal.zip) | 243 KB |
 
 </details>
@@ -51,7 +51,7 @@ the offline harness.</sub>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| x64 · .exe installer | [`galvo-0.1.1-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/galvo/releases/download/v0.1.1/galvo-0.1.1-windows-x86_64-setup.exe) | 278 KB |
+| x64 · .exe installer | [`galvo-0.1.2-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/galvo/releases/download/v0.1.2/galvo-0.1.2-windows-x86_64-setup.exe) | 278 KB |
 | x64 · .zip archive | [`galvo-windows-x86_64.zip`](https://github.com/stoatworks-labs/galvo/releases/latest/download/galvo-windows-x86_64.zip) | 155 KB |
 
 </details>
